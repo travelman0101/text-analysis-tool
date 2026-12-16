@@ -74,11 +74,15 @@ test.describe.serial('合成データ200件での一連の動作', () => {
     await page.click('#fcp');
     await expect(page.locator('#fcp')).toHaveText('コピーしました');
     const clip = await page.evaluate(() => navigator.clipboard.readText());
-    expect(clip.split(/\r?\n/)[0]).toBe('順位\t抽出語\t品詞\t出現回数\t文書数');
+    const lines = clip.split(/\r?\n/);
+    expect(lines[0]).toBe('使用した品詞：すべて（名詞・サ変名詞・形容動詞・固有名詞・ナイ形容・動詞・形容詞・副詞・強制抽出語）'); // 表の上に品詞の選び方
+    expect(lines[1]).toBe('順位\t抽出語\t品詞\t出現回数\t文書数');
     const { name, buf } = await download(page, '#fcsv');
     expect(name).toBe('頻出語.csv');
     expect([...buf.slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]); // BOM付きUTF-8
-    expect(buf.toString('utf8').slice(1).split('\r\n')[0]).toBe('順位,抽出語,品詞,出現回数,文書数');
+    const csvLines = buf.toString('utf8').slice(1).split('\r\n');
+    expect(csvLines[0]).toBe('使用した品詞：すべて（名詞・サ変名詞・形容動詞・固有名詞・ナイ形容・動詞・形容詞・副詞・強制抽出語）');
+    expect(csvLines[1]).toBe('順位,抽出語,品詞,出現回数,文書数');
     await page.fill('#fq', '起業');
     await expect(page.locator('#fbody tr').first()).toContainText('起業');
     await page.fill('#fq', '');
@@ -102,7 +106,7 @@ test.describe.serial('合成データ200件での一連の動作', () => {
     expect(await page.locator('#pgrp .grp').count()).toBeGreaterThanOrEqual(3);
     await page.click('#pwcp');
     const clip = await page.evaluate(() => navigator.clipboard.readText());
-    expect(clip.split(/\r?\n/)[0]).toMatch(/^語\t種類\t上位×学生起業/);
+    expect(clip.split(/\r?\n/)[1]).toMatch(/^語\t種類\t上位×学生起業/);
     await page.locator('#t-comp').screenshot({ path: path.join(SHOTS, '02_comp.png') });
     // 自分で指定した語（投資家・前職は1語にならないので文字列検索）
     await page.selectOption('#pmode', 'list');
@@ -200,6 +204,56 @@ test.describe.serial('合成データ200件での一連の動作', () => {
     await expect(page.locator('#t-method')).toContainText('完全には一致しません');
     await expect(page.locator('#t-method')).toContainText('Apache License 2.0');
     await page.locator('#t-method').screenshot({ path: path.join(SHOTS, '08_method.png') });
+  });
+
+  test('分析に使う品詞：「名詞だけ」で全タブが描き直され、「すべて」で元に戻る', async () => {
+    // 先に各タブを表示しておき、その内容を覚える
+    const snap = async () => {
+      const out = {};
+      for (const [t, sel] of [['freq', '#fbody'], ['comp', '#pword'], ['net', '#nfig'], ['ca', '#afig']]) {
+        await page.click('#b-' + t);
+        await expect(page.locator(sel)).not.toBeEmpty();
+        out[t] = await page.locator(sel).innerHTML();
+      }
+      out.facts = await page.locator('#facts').innerText();
+      return out;
+    };
+    const before = await snap();
+    await expect(page.locator('#posBox input:checked')).toHaveCount(9);
+    await expect(page.locator('[data-posnote="freq"]')).toHaveText('使用した品詞：すべて（名詞・サ変名詞・形容動詞・固有名詞・ナイ形容・動詞・形容詞・副詞・強制抽出語）');
+    // 「名詞だけ」（いま表示中の対応分析タブはその場で描き直される）
+    await page.click('[data-preset="nounOnly"]');
+    await expect(page.locator('#posBox input:checked')).toHaveCount(1);
+    await expect(page.locator('#afig svg')).toBeVisible();
+    const after = await snap();
+    for (const t of ['freq', 'comp', 'net', 'ca']) expect(after[t], t + ' が描き直されていない').not.toBe(before[t]);
+    expect(after.facts).not.toBe(before.facts);
+    for (const t of ['freq', 'comp', 'char', 'net', 'ca']) await expect(page.locator(`[data-posnote="${t}"]`)).toHaveText('使用した品詞：名詞だけ（名詞）');
+    await expect(page.locator('#facts')).toContainText('使用した品詞：名詞だけ（名詞）');
+    await page.click('#b-freq');
+    const posCol = await page.locator('#fbody tr td:nth-child(3)').allInnerTexts();
+    expect(new Set(posCol)).toEqual(new Set(['名詞']));
+    const { buf } = await download(page, '#fcsv');
+    expect(buf.toString('utf8').slice(1).split('\r\n')[0]).toBe('使用した品詞：名詞だけ（名詞）');
+    // KWICは品詞に関係なく探せる（動詞の「始める」）
+    await page.click('#b-kwic'); await page.selectOption('#kvar', ''); await page.fill('#kw', '始める'); await page.click('#krun');
+    await expect(page.locator('#kinfo')).toContainText(/「始める」：[\d,]+件/);
+    await expect(page.locator('#kinfo')).not.toContainText('文字列として');
+    // 最後の1つは外せない
+    await page.locator('#posBox input[value="名詞"]').uncheck({ force: true }).catch(() => {});
+    await expect(page.locator('#posBox input[value="名詞"]')).toBeChecked();
+    await expect(page.locator('#posMsg')).toContainText('少なくとも1つ');
+    // 1つずつ足す：動詞を加える
+    await page.locator('#posBox input[value="動詞"]').check();
+    await expect(page.locator('[data-posnote="freq"]')).toHaveText('使用した品詞：名詞・動詞');
+    // 「すべて」で前と同じ結果に戻る
+    await page.click('[data-preset="all"]');
+    const back = await snap();
+    expect(back.facts).toBe(before.facts);
+    expect(back.freq).toBe(before.freq);
+    expect(back.comp).toBe(before.comp);
+    expect(back.ca).toBe(before.ca);
+    expect(back.net).toBe(before.net);
   });
 
   test('コンソールにエラーがなく、自分のサイト以外へ通信していない', async () => {

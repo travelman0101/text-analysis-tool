@@ -115,8 +115,8 @@ $('run').addEventListener('click', () => {
     else if (m.type === 'progress') { status(`語に分けています… ${m.done.toLocaleString()} / ${m.total.toLocaleString()}件`); prog(0.3 + 0.7 * m.done / m.total); }
     else if (m.type === 'error') { status('エラー：' + m.message + '（インターネット接続を確かめ、ページを再読み込みしてください）'); $('run').disabled = false; }
     else if (m.type === 'done') {
-      S.docs = rows.map((x, i) => ({ id: S.idCol ? (String(x.r[S.idCol] ?? '').trim() || String(x.line)) : String(x.line), text: String(x.r[S.textCol]), row: x.r, words: m.words[i] }));
-      S.freq = KH.frequency(S.docs);
+      // allDocs：分割したすべての語（KWICで使う）。docs：選んだ品詞の語だけ（ほかの分析で使う）
+      S.allDocs = rows.map((x, i) => ({ id: S.idCol ? (String(x.r[S.idCol] ?? '').trim() || String(x.line)) : String(x.line), text: String(x.r[S.textCol]), row: x.r, words: m.words[i] }));
       prog(1);
       status(`分析の準備ができました（${((performance.now() - t0) / 1000).toFixed(1)}秒）。下のタブで結果を見られます。`);
       $('run').disabled = false;
@@ -126,15 +126,59 @@ $('run').addEventListener('click', () => {
   worker.postMessage({ texts: rows.map(x => String(x.r[S.textCol])), forced, stop });
 });
 
+/* ---------- 分析に使う品詞 ---------- */
+S.pos = new Set(KH.ALL_POS);
+$('posBox').innerHTML = KH.POS_LIST.map(x => `<label class="pos"><input type="checkbox" value="${esc(x.pos)}" checked><span><b>${esc(x.label)}</b><small>${esc(x.note)}</small></span></label>`).join('');
+const posInputs = [...$('posBox').querySelectorAll('input')];
+const posNote = () => KH.posDescription(S.pos);
+function syncPosBoxes() { posInputs.forEach(i => i.checked = S.pos.has(i.value)); }
+function posMsg(t) { $('posMsg').textContent = t; clearTimeout(posMsg._t); if (t) posMsg._t = setTimeout(() => $('posMsg').textContent = '', 4000); }
+$('posBox').addEventListener('change', e => {
+  const i = e.target; if (!i.matches('input')) return;
+  const r = KH.togglePos(S.pos, i.value, i.checked);
+  if (r.blocked) { i.checked = true; posMsg('少なくとも1つの品詞を選んでください。'); return; }
+  S.pos = r.set; posMsg(''); applyPos();
+});
+document.querySelectorAll('[data-preset]').forEach(b => b.addEventListener('click', () => {
+  S.pos = new Set(KH.POS_PRESETS[b.dataset.preset]); syncPosBoxes(); posMsg(''); applyPos();
+}));
+// 語の分割はやり直さず、分割済みの語を品詞で絞って数え直し、表示中のタブを描き直す
+function applyPos() {
+  document.querySelectorAll('[data-posnote]').forEach(el => el.textContent = posNote() + (el.dataset.posnote === 'kwic' ? '（KWICは品詞の選び方に関係なく、本文全体から探します）' : ''));
+  if (!S.allDocs) return;
+  refreshResults();
+}
+
+applyPos(); // 説明文の「使用した品詞」を最初に表示
+
 function afterRun() {
+  setupSelects();
+  refreshResults();
+}
+
+function refreshResults() {
+  S.docs = KH.filterByPos(S.allDocs, S.pos);
+  S.freq = KH.frequency(S.docs);
   const tokens = S.freq.reduce((a, f) => a + f.tf, 0);
   const chars = S.docs.reduce((a, d) => a + d.text.length, 0);
   $('facts').innerHTML = [[S.docs.length, '文書（行）'], [KH.frequency.sentences, '文'], [chars, '文字'], [tokens, '総抽出語数'], [S.freq.length, '異なり語数']]
-    .map(([n, l]) => `<div><b>${n.toLocaleString()}</b><span>${l}</span></div>`).join('');
-  const pos = [...new Set(S.freq.map(f => f.pos))];
-  $('fpos').innerHTML = '<option value="">すべて</option>' + pos.map(p => `<option>${esc(p)}</option>`).join('');
+    .map(([n, l]) => `<div><b>${n.toLocaleString()}</b><span>${l}</span></div>`).join('') + `<p class="factnote">${esc(posNote())}</p>`;
+  const fposNow = $('fpos').value;
+  const pos = KH.ALL_POS.filter(p => S.freq.some(f => f.pos === p));
+  $('fpos').innerHTML = '<option value="">すべて</option>' + pos.map(p => `<option value="${esc(p)}"${p === fposNow ? ' selected' : ''}>${esc(KH.posLabel(p))}</option>`).join('');
   $('kwlist').innerHTML = S.freq.slice(0, 2000).map(f => `<option value="${esc(f.w)}">`).join('');
+  // 最小出現回数の初期値：上位およそ75語が対象になる値（品詞の選び方で語が変わるので、そのたびに計算し直す）
+  $('nmin').value = S.freq[Math.min(74, S.freq.length - 1)]?.tf || 1;
+  ['nfig', 'afig', 'cout', 'pcount', 'pword', 'pgrp', 'ainfo', 'ninfo', 'cinfo', 'pinfo', 'pwarn', 'cwarn'].forEach(id => $(id).innerHTML = '');
+  S.netFig = S.caFig = S.ca = S.charRes = S.comp = S.compCount = S.compWords = S.compChar = null;
+  renderFreq();
+  const cur = TABS.find(([k]) => !$('t-' + k).hidden)[0];
+  show(cur);
+}
+
+function setupSelects() {
   $('kidh').textContent = S.idCol ? S.idCol : 'Excelの行';
+  ['kbody', 'kinfo'].forEach(id => $(id).innerHTML = ''); S.kwRows = [];
   const vars = KH.variableColumns(S.headers, S.textCol);
   const opt = def => vars.map(h => `<option${h === def ? ' selected' : ''}>${esc(h)}</option>`).join('');
   const dflt = p => KH.defaultColumn(S.headers, S.textCol, p);
@@ -146,13 +190,6 @@ function afterRun() {
   $('pv1').innerHTML = opt(p1);
   $('pv2').innerHTML = '<option value="">なし</option>' + opt(vars.includes('起業区分') && p1 !== '起業区分' ? '起業区分' : '');
   $('nvar').innerHTML = opt(dflt('階層×起業区分'));
-  // 最小出現回数の初期値：上位およそ75語が対象になる値
-  $('nmin').value = S.freq[Math.min(74, S.freq.length - 1)]?.tf || 1;
-  ['nfig', 'afig', 'cout', 'pcount', 'pword', 'pgrp', 'ainfo', 'ninfo', 'cinfo', 'pinfo', 'pwarn', 'cwarn', 'kbody', 'kinfo'].forEach(id => $(id).innerHTML = '');
-  S.netFig = S.caFig = S.ca = S.charRes = S.comp = null; S.kwRows = [];
-  renderFreq();
-  const cur = TABS.find(([k]) => !$('t-' + k).hidden)[0];
-  show(cur);
 }
 
 /* ---------- 頻出語 ---------- */
@@ -165,12 +202,12 @@ function renderFreq() {
   $('fempty').hidden = true;
   const n = +$('fn').value, list = freqList();
   const rows = n ? list.slice(0, n) : list;
-  $('fbody').innerHTML = rows.map(f => `<tr><td class="n">${f.rank}</td><td><button class="w" data-w="${esc(f.w)}">${esc(f.w)}</button></td><td>${esc(f.pos)}</td><td class="n">${f.tf.toLocaleString()}</td><td class="n">${f.df.toLocaleString()}</td></tr>`).join('');
+  $('fbody').innerHTML = rows.map(f => `<tr><td class="n">${f.rank}</td><td><button class="w" data-w="${esc(f.w)}">${esc(f.w)}</button></td><td>${esc(KH.posLabel(f.pos))}</td><td class="n">${f.tf.toLocaleString()}</td><td class="n">${f.df.toLocaleString()}</td></tr>`).join('');
   if (!list.length) { $('fempty').hidden = false; $('fempty').textContent = '条件に合う語がありません。'; }
 }
 ['fq', 'fpos', 'fn'].forEach(id => $(id).addEventListener('input', renderFreq));
 $('fbody').addEventListener('click', e => { const b = e.target.closest('[data-w]'); if (b) toKwic(b.dataset.w); });
-const freqRows = () => [['順位', '抽出語', '品詞', '出現回数', '文書数'], ...freqList().map(f => [f.rank, f.w, f.pos, f.tf, f.df])];
+const freqRows = () => [['順位', '抽出語', '品詞', '出現回数', '文書数'], ...freqList().map(f => [f.rank, f.w, KH.posLabel(f.pos), f.tf, f.df])];
 $('fcsv').addEventListener('click', e => need(e) && saveCsv('頻出語.csv', freqRows()));
 $('fcp').addEventListener('click', e => need(e) && copyRows(e.currentTarget, freqRows()));
 
@@ -246,17 +283,17 @@ $('pgcsv').addEventListener('click', e => needR(e, S.compChar) && saveCsv('グ�
 /* ---------- KWIC ---------- */
 function fillKval() {
   const c = $('kvar').value;
-  const vs = c && S.docs ? [...new Set(S.docs.map(d => val(d, c)))].sort(ord) : [];
+  const vs = c && S.allDocs ? [...new Set(S.allDocs.map(d => val(d, c)))].sort(ord) : [];
   $('kval').innerHTML = '<option value="">すべて</option>' + vs.map(v => `<option value="${esc(v)}">${esc(v || '（空欄）')}</option>`).join('');
 }
 $('kvar').addEventListener('change', fillKval);
 function runKwic() {
-  if (!S.docs) return;
+  if (!S.allDocs) return;
   const w = $('kw').value.trim();
   if (!w) { $('kinfo').textContent = '語を入れてください。'; return; }
   const c = $('kvar').value, v = $('kval').value, filtered = c && $('kval').selectedIndex > 0;
   const span = Math.max(5, Math.min(200, +$('kspan').value || 30));
-  S.kwRows = KH.kwic(S.docs, w, span, filtered ? (d => val(d, c) === v) : null);
+  S.kwRows = KH.kwic(S.allDocs, w, span, filtered ? (d => val(d, c) === v) : null);
   const lim = 1000;
   const where = filtered ? `（${c}＝${v || '（空欄）'}）` : '';
   $('kinfo').textContent = S.kwRows.length
@@ -267,8 +304,8 @@ function runKwic() {
 $('krun').addEventListener('click', runKwic);
 $('kw').addEventListener('keydown', e => { if (e.key === 'Enter') runKwic(); });
 const kwRows = () => [[S.idCol || 'Excelの行', '前の文脈', '語', '後の文脈'], ...S.kwRows.map(r => [r.id, r.left, r.hit, r.right])];
-$('kcsv').addEventListener('click', e => needR(e, S.kwRows.length) && saveCsv('KWIC.csv', kwRows()));
-$('kcp').addEventListener('click', e => needR(e, S.kwRows.length) && copyRows(e.currentTarget, kwRows()));
+$('kcsv').addEventListener('click', e => needR(e, S.kwRows.length) && saveCsv('KWIC.csv', kwRows(), KWIC_NOTE));
+$('kcp').addEventListener('click', e => needR(e, S.kwRows.length) && copyRows(e.currentTarget, kwRows(), KWIC_NOTE));
 
 /* ---------- 特徴語 ---------- */
 function runChar() {
@@ -451,7 +488,10 @@ function saveBlob(name, blob) {
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
-const saveCsv = (name, rows) => saveBlob(name, new Blob([csv(rows)], { type: 'text/csv;charset=utf-8' }));
+// 保存・コピーする表の先頭行の上に、どの条件で出した結果かを書き添える
+const KWIC_NOTE = '検索の対象：本文全体（品詞の選び方に関係なし）';
+const withNote = (rows, note) => [[note || posNote()], ...rows];
+const saveCsv = (name, rows, note) => saveBlob(name, new Blob([csv(withNote(rows, note))], { type: 'text/csv;charset=utf-8' }));
 // 保存・コピーする図は白い背景（LIGHT）で作る
 const saveSvg = (fig, name) => saveBlob(name, new Blob(['<?xml version="1.0" encoding="UTF-8"?>\n' + fig(LIGHT).svg], { type: 'image/svg+xml' }));
 function pngBlob(fig) {
@@ -471,8 +511,8 @@ function pngBlob(fig) {
 }
 function savePng(fig, name) { pngBlob(fig).then(b => saveBlob(name, b)).catch(() => status('画像を作れませんでした')); }
 const tsv = rows => rows.map(r => r.map(v => String(v ?? '').replace(/[\t\r\n]+/g, ' ')).join('\t')).join('\n');
-async function copyRows(btn, rows) {
-  const text = tsv(rows);
+async function copyRows(btn, rows, note) {
+  const text = tsv(withNote(rows, note));
   try { await navigator.clipboard.writeText(text); flash(btn, 'コピーしました'); return; } catch (e) { /* 下の方法を試す */ }
   const ta = document.createElement('textarea'); ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.appendChild(ta); ta.select();
   let ok = false; try { ok = document.execCommand('copy'); } catch (e) { ok = false; }

@@ -67,14 +67,63 @@
       for (const t of d.words) {
         while (si + 1 < st.length && st[si + 1] <= t.at) si++;
         let e = m.get(t.w);
-        if (!e) { e = { w: t.w, pos: t.pos, tf: 0, docs: new Set(), sents: new Set() }; m.set(t.w, e); }
+        if (!e) { e = { w: t.w, posCount: new Map(), tf: 0, docs: new Set(), sents: new Set() }; m.set(t.w, e); }
         e.tf++; e.docs.add(di); e.sents.add(base + si);
+        e.posCount.set(t.pos, (e.posCount.get(t.pos) || 0) + 1);
       }
       base += st.length;
     });
     frequency.sentences = base;
-    return [...m.values()].map(e => ({ w: e.w, pos: e.pos, tf: e.tf, df: e.docs.size, docs: e.docs, sents: e.sents }))
+    return [...m.values()].map(e => ({ w: e.w, pos: mainPos(e.posCount), tf: e.tf, df: e.docs.size, docs: e.docs, sents: e.sents }))
       .sort((a, b) => b.tf - a.tf || b.df - a.df || a.w.localeCompare(b.w, 'ja'));
+  }
+  // 同じ語が場面によって違う品詞になるときは、いちばん多い品詞を表示に使う（同数なら先に出た方）
+  function mainPos(posCount) {
+    let best = null, n = -1;
+    for (const [p, c] of posCount) if (c > n) { best = p; n = c; }
+    return best;
+  }
+
+  /* ---- 分析に使う品詞（KH Coderの「品詞による語の取捨選択」） ---- */
+  // 内部の品詞名と、画面に出す名前・短い説明
+  const POS_LIST = [
+    { pos: '名詞', label: '名詞', note: '「会社」「仲間」など、ふつうの名詞' },
+    { pos: 'サ変名詞', label: 'サ変名詞', note: '「研究する」の「研究」のように、「する」が付く名詞' },
+    { pos: '形容動詞', label: '形容動詞', note: '「大切な」の「大切」のように、「な」が付いて様子を表す語' },
+    { pos: '固有名詞', label: '固有名詞', note: '人名・地名・会社名など' },
+    { pos: 'ナイ形容', label: 'ナイ形容', note: '「仕方ない」の「仕方」のように、「ない」が付いて1つの意味になる語' },
+    { pos: '動詞', label: '動詞', note: '「作る」「考える」など、動きを表す語（基本形にまとめる）' },
+    { pos: '形容詞', label: '形容詞', note: '「新しい」「楽しい」など、「い」で終わる様子の語' },
+    { pos: '副詞', label: '副詞', note: '「特に」「必ず」など、ほかの語を詳しくする語（ひらがなだけの語は除く）' },
+    { pos: 'タグ', label: '強制抽出語', note: '読み込み欄で指定した、必ず1語として数える語' },
+  ];
+  const ALL_POS = POS_LIST.map(x => x.pos);
+  const POS_PRESETS = {
+    all: ALL_POS,
+    noun: ['名詞', 'サ変名詞', '形容動詞', '固有名詞', 'ナイ形容', 'タグ'],
+    nounOnly: ['名詞'],
+  };
+  const posLabel = p => (POS_LIST.find(x => x.pos === p) || { label: p }).label;
+  // 選んだ品詞の語だけを残した文書の並び（語の分割はやり直さない）。すべて選んでいれば元のまま
+  function filterByPos(docs, allowed) {
+    const set = allowed instanceof Set ? allowed : new Set(allowed);
+    if (ALL_POS.every(p => set.has(p))) return docs;
+    return docs.map(d => ({ ...d, words: d.words.filter(t => set.has(t.pos)) }));
+  }
+  // チェックの切り替え。最後の1つを外そうとしたときは止める（blocked: true）
+  function togglePos(current, pos, on) {
+    const next = new Set(current);
+    if (on) next.add(pos); else next.delete(pos);
+    if (!next.size) return { set: new Set(current), blocked: true };
+    return { set: next, blocked: false };
+  }
+  // 「使用した品詞：…」の文
+  function posDescription(allowed) {
+    const set = allowed instanceof Set ? allowed : new Set(allowed);
+    const names = ALL_POS.filter(p => set.has(p)).map(posLabel).join('・');
+    const same = k => POS_PRESETS[k].length === set.size && POS_PRESETS[k].every(p => set.has(p));
+    const name = same('all') ? 'すべて' : same('noun') ? '名詞のなかま' : same('nounOnly') ? '名詞だけ' : '';
+    return `使用した品詞：${name ? name + '（' + names + '）' : names}`;
   }
 
   // 語として取り出されていない言葉（例：投資家＝投資＋家）は、文字列として含む文書を数える
@@ -385,6 +434,7 @@
   const parseWords = s => String(s ?? '').split(/[\s、,，]+/).map(x => x.trim()).filter(Boolean);
 
   root.KH = { stringEntry, chi2p, compare, groupNetwork, sentenceStarts, classify, extract, frequency, kwic, characteristic, cooccurrence, correspondence, jacobi, louvain,
-    jaccard: jac, isBlank, compareValues, guessTextColumn, variableColumns, defaultColumn, guessIdColumn, parseWords };
+    jaccard: jac, isBlank, compareValues, guessTextColumn, variableColumns, defaultColumn, guessIdColumn, parseWords,
+    POS_LIST, ALL_POS, POS_PRESETS, posLabel, filterByPos, togglePos, posDescription, mainPos };
   if (typeof module !== 'undefined') module.exports = root.KH;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ja" data-version="1.0.0" data-updated="2026-12-16">
+<html lang="ja" data-version="1.1.0" data-updated="2026-12-16">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -59,6 +59,19 @@ header p b{color:#fff}
 .facts div{display:grid}
 .facts b{font-size:30px;font-weight:600;color:var(--sky);font-variant-numeric:tabular-nums}
 .facts span{font-size:13px;color:#cfe3f5}
+.facts .factnote{flex-basis:100%;margin:0;font-size:13px;color:#cfe3f5}
+.posarea{margin-top:22px;border:1px solid #2a5a8a;border-radius:14px;padding:16px 18px;background:#0d2a49}
+.posarea h2{font-size:18px;font-weight:700}
+.posarea p{margin:4px 0 10px;font-size:14px}
+.presets{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.presets button{background:#fff;color:#0d1b2a;border-color:#fff;min-height:40px;font-size:15px}
+.posbox{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),1fr));gap:6px 16px}
+label.pos{display:flex;gap:10px;align-items:flex-start;color:#fff;font-size:15px;cursor:pointer;padding:4px 0}
+label.pos input{width:20px;height:20px;margin:3px 0 0;flex:none}
+label.pos span{display:grid}
+label.pos small{color:#cfe3f5;font-size:12.5px;line-height:1.45}
+#posMsg{color:#ffb3c8;font-weight:700;min-height:1.2em;margin:6px 0 0;font-size:14px}
+.posnote{font-size:14px;font-weight:600;color:var(--ink);margin:0 0 12px}
 
 /* タブ */
 nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
@@ -142,6 +155,13 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:6px 18px}
     <div id="status" role="status" aria-live="polite">ファイルを選んでください。初回は辞書（約18MB）の読み込みに少し時間がかかります。</div>
    </div>
   </div>
+  <div class="posarea" role="group" aria-labelledby="posTitle">
+   <h2 id="posTitle">分析に使う品詞</h2>
+   <p>チェックを入れた品詞の語だけで、すべてのタブの分析を行います（KH Coderの「品詞による語の取捨選択」と同じ考え方）。分析のあとで変えても、語の分け直しはせずにすぐ数え直します。KWICだけは、品詞に関係なく本文全体から探します。</p>
+   <div class="presets"><button type="button" data-preset="all">すべて</button><button type="button" data-preset="noun">名詞のなかま</button><button type="button" data-preset="nounOnly">名詞だけ</button></div>
+   <div class="posbox" id="posBox"></div>
+   <p id="posMsg" role="alert"></p>
+  </div>
   <div class="facts" id="facts"></div>
  </div>
 </header>
@@ -150,11 +170,12 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:6px 18px}
 
 <section class="tab" id="t-freq"><div class="wrap">
  <h2>頻出語</h2>
+ <p class="posnote" data-posnote="freq"></p>
  <p class="lead">よく出てくる語の一覧です。語を押すと、その語が使われた文脈（KWIC）を表示します。</p>
- <p class="terms"><b>出現回数</b>＝語が出てきた延べ回数。<b>文書数</b>＝その語を1回以上使った行（サンプル）の数。<b>品詞</b>の「タグ」は強制抽出した語、「サ変名詞」は「起業する」のように「する」が付く名詞です。</p>
+ <p class="terms"><b>出現回数</b>＝語が出てきた延べ回数。<b>文書数</b>＝その語を1回以上使った行（サンプル）の数。<b>品詞</b>の「強制抽出語」は読み込み欄で指定した語、「サ変名詞」は「起業する」のように「する」が付く名詞です。ここでの「品詞」の欄は表示を絞るだけです（分析に使う語を変えるときは、上の「分析に使う品詞」を使います）。</p>
  <div class="ctrl">
   <label>語を検索<input type="text" id="fq" placeholder="例：起業"></label>
-  <label>品詞<select id="fpos"><option value="">すべて</option></select></label>
+  <label>表示する品詞<select id="fpos"><option value="">すべて</option></select></label>
   <label>表示する数<select id="fn"><option>100</option><option selected>300</option><option>1000</option><option value="0">すべて</option></select></label>
   <button id="fcp">表をコピー</button><button id="fcsv">CSVで保存</button>
  </div>
@@ -164,6 +185,7 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:6px 18px}
 
 <section class="tab" id="t-comp" hidden><div class="wrap">
  <h2>グループ比較（階層×起業の時期）</h2>
+ <p class="posnote" data-posnote="comp"></p>
  <p class="lead">大学階層と起業区分（在学中の「学生起業」か、卒業後の「既卒起業」か）など、2つの列を組み合わせたグループごとに、語の使われ方を比べます。表の数字は、そのグループの文書のうち、その語を1回以上使った文書の割合です。</p>
  <p class="terms"><b>カイ二乗値</b>＝グループ間の差の大きさの目安（大きいほど差が大きい）。<b>p値</b>＝本当は差がないのに偶然この程度の差が出る確率。小さいほど差がはっきりしています（* p&lt;.05、** p&lt;.01）。<b>†</b>＝件数が少なく検定があてにならない語。<b>Jaccard係数</b>＝0〜1の値で、語を使った文書とグループの文書がどれだけ重なるか。1に近いほどそのグループに特徴的です。</p>
  <div class="ctrl">
@@ -193,6 +215,7 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:6px 18px}
 
 <section class="tab" id="t-kwic" hidden><div class="wrap">
  <h2>KWIC（文脈の確認）</h2>
+ <p class="posnote" data-posnote="kwic"></p>
  <p class="lead">指定した語が本文のどこで、どんな前後の言葉と一緒に使われたかを一覧にします（KWIC＝Key Word In Context）。</p>
  <div class="ctrl">
   <label>語<input type="text" id="kw" list="kwlist" placeholder="例：起業"></label>
@@ -209,6 +232,7 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:6px 18px}
 
 <section class="tab" id="t-char" hidden><div class="wrap">
  <h2>グループ別の特徴語</h2>
+ <p class="posnote" data-posnote="char"></p>
  <p class="lead">選んだ列の値（例：学生起業／既卒起業）ごとに、そのグループで特に多く使われる語を、Jaccard係数の大きい順に並べます。グループ内の割合が全体の割合より高い語だけを対象にしています。</p>
  <p class="terms"><b>係数</b>＝Jaccard係数（0〜1）。<b>グループ内</b>＝そのグループの文書のうち、その語を使った文書の割合。<b>全体</b>＝全文書での割合。</p>
  <div class="ctrl">
@@ -226,6 +250,7 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:6px 18px}
 
 <section class="tab" id="t-net" hidden><div class="wrap">
  <h2>共起ネットワーク</h2>
+ <p class="posnote" data-posnote="net"></p>
  <p class="lead">「語どうし」は、同じ文（またはサンプル）の中で一緒に使われやすい語どうしを線で結びます。「グループと語」は、各グループ（■）とその特徴語を結び、どのグループに共通する語・固有の語かを示します。</p>
  <p class="terms">円が大きいほど出現回数が多く、線が太いほど結びつきが強い（Jaccard係数が大きい）語です。色は、互いに強く結びついた語のまとまりです。<b>語の位置や距離そのものには意味がありません</b>（線でつながっているかどうかを見ます）。</p>
  <div class="ctrl">
@@ -245,6 +270,7 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:6px 18px}
 
 <section class="tab" id="t-ca" hidden><div class="wrap">
  <h2>対応分析</h2>
+ <p class="posnote" data-posnote="ca"></p>
  <p class="lead">グループ（■）と語（●）を同じ平面に並べます。グループの近くにある語ほど、そのグループに特徴的です。原点（点線が交わる中央）の近くの語は、どのグループにも同じくらい出てくる語です。</p>
  <p class="terms"><b>成分1・成分2の％（寄与率）</b>＝グループ間の言葉の違い全体のうち、その軸で表せている割合。2つの合計が大きいほど、この図が違いをよく表しています。</p>
  <div class="ctrl">
@@ -265,7 +291,10 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:6px 18px}
  <h2>計算方法（論文に書くとき用）</h2>
  <p class="lead">このツールは<b>KH Coderそのものではありません</b>。KH Coderと同じ考え方の手法で計算する、別に作られたツールです。論文などでは「KH Coderで分析した」とは書かず、下の手法を記載してください。KH Coderとは語の区切りに使う辞書や細かい設定が違うため、<b>数値は完全には一致しません</b>。</p>
  <h3>語の取り出し</h3>
- <p>形態素解析器（文を語に分けるプログラム）kuromoji.js 0.1.2 とIPA辞書（mecab-ipadic 2.7.0）で本文を語に分け、活用する語は基本形にまとめて数えます。対象は名詞（サ変名詞・形容動詞語幹・固有名詞・ナイ形容詞語幹を含む）、自立の動詞、自立の形容詞、副詞です。代名詞・非自立名詞・数・接尾辞、ひらがなだけの語（「する」「ある」「こと」など）、漢字以外の1文字の名詞、助詞・助動詞・感動詞は除きます。強制抽出語は、本文中で連続して現れたときに1つの語（品詞「タグ」）として数えます。</p>
+ <p>形態素解析器（文を語に分けるプログラム）kuromoji.js 0.1.2 とIPA辞書（mecab-ipadic 2.7.0）で本文を語に分け、活用する語は基本形にまとめて数えます。対象は名詞（サ変名詞・形容動詞語幹・固有名詞・ナイ形容詞語幹を含む）、自立の動詞、自立の形容詞、副詞です。代名詞・非自立名詞・数・接尾辞、ひらがなだけの語（「する」「ある」「こと」など）、漢字以外の1文字の名詞、助詞・助動詞・感動詞は除きます。強制抽出語は、本文中で連続して現れたときに1つの語（品詞「強制抽出語」、内部の名前は「タグ」）として数えます。</p>
+ <h3>分析に使う品詞（品詞による語の取捨選択）</h3>
+ <p>上の対象の語のうち、チェックを入れた品詞の語だけを使って、頻出語・グループ比較・特徴語・共起ネットワーク・対応分析を計算します。選べる品詞は、名詞／サ変名詞／形容動詞（語幹）／固有名詞／ナイ形容（ナイ形容詞語幹）／動詞／形容詞／副詞／強制抽出語です。ワンタッチの選び方として「すべて」（初期値）、「名詞のなかま」（名詞・サ変名詞・形容動詞・固有名詞・ナイ形容・強制抽出語）、「名詞だけ」があります。</p>
+ <p>絞り込みは1語ずつ、本文のその場所での品詞で行います（同じ語でも、場所によって違う品詞になることがあるため）。頻出語の表の「品詞」の欄には、その語でいちばん多かった品詞を表示します。たとえば「名詞だけ」にすると、話題や対象を表す語にしぼって比べられ、「思う」「言う」のような、どの人もよく使う動詞の影響を除けます。KWICは品詞に関係なく本文全体から探します。結果の表を保存・コピーすると、先頭に「使用した品詞：…」の行が付きます。論文では、使用した品詞も書き添えてください。</p>
  <h3>頻出語・文書数</h3>
  <p>出現回数は語が現れた延べ回数、文書数はその語を1回以上含むサンプル（行）の数です。文は「。」「！」「？」で区切ります。</p>
  <h3>グループ別の特徴語</h3>
@@ -277,7 +306,7 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:6px 18px}
  <h3>対応分析</h3>
  <p>最小文書数以上の語について、語×外部変数の値の文書数のクロス表を作り、カイ二乗値の大きい（グループ間の差が大きい）語を指定数だけ選んで、標準的な対応分析（固有値分解はJacobi法）を行います。図は行（語）・列（グループ）とも主座標の対称表示で、軸の％は各成分の寄与率です。値が3種類以上必要です。</p>
  <h3>論文での書き方の例</h3>
- <blockquote>テキストの分析には、KH Coder（樋口 2020）と同様の計量テキスト分析の手法を用いた。形態素解析にはkuromoji.js（IPA辞書）を用い、名詞・動詞・形容詞・副詞を抽出した。大学階層と起業の時期の組み合わせによる語の出現率の差はカイ二乗検定で確かめ、各グループの特徴語はJaccard係数により求めた。</blockquote>
+ <blockquote>テキストの分析には、KH Coder（樋口 2020）と同様の計量テキスト分析の手法を用いた。形態素解析にはkuromoji.js（IPA辞書）を用い、名詞・動詞・形容詞・副詞を抽出した（品詞を絞った場合は、ここに使用した品詞を書く）。大学階層と起業の時期の組み合わせによる語の出現率の差はカイ二乗検定で確かめ、各グループの特徴語はJaccard係数により求めた。</blockquote>
  <p class="note">樋口耕一（2020）『社会調査のための計量テキスト分析［第2版］』ナカニシヤ出版。手法の参考文献として挙げる例です。このツールはKH Coderの開発者とは関係ありません。</p>
  <h3>使用ライブラリとライセンス</h3>
  <ul>
@@ -299,7 +328,7 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:6px 18px}
 <script src="vendor/d3-quadtree.min.js"></script>
 <script src="vendor/d3-timer.min.js"></script>
 <script src="vendor/d3-force.min.js"></script>
-<script src="js/analysis.js?v=1.0.0"></script>
-<script src="js/app.js?v=1.0.0"></script>
+<script src="js/analysis.js?v=1.1.0"></script>
+<script src="js/app.js?v=1.1.0"></script>
 </body>
 </html>

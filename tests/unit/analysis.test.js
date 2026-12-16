@@ -207,3 +207,62 @@ test('列の自動選択：本文の列・初期値の列・IDの列', () => {
 test('語の並びの読み取り', () => {
   assert.deepEqual(KH.parseWords(' 研究 大学\n技術、就職,休学  '), ['研究', '大学', '技術', '就職', '休学']);
 });
+
+/* ---- 指示書2：分析に使う品詞 ---- */
+const mkDocs = () => [
+  { text: '研究を研究した。', words: [{ w: '研究', pos: 'サ変名詞', at: 0 }, { w: '研究', pos: 'サ変名詞', at: 3 }, { w: '大学', pos: '名詞', at: 6 }] },
+  { text: '作る。大学。', words: [{ w: '作る', pos: '動詞', at: 0 }, { w: '大学', pos: '名詞', at: 3 }, { w: '大学発ベンチャー', pos: 'タグ', at: 5 }] },
+  { text: '早い。', words: [{ w: '早い', pos: '形容詞', at: 0 }, { w: '研究', pos: '名詞', at: 2 }] },
+];
+
+test('品詞で絞ったときの頻度（1語ずつ、その場面の品詞で）', () => {
+  const docs = mkDocs();
+  const noun = KH.frequency(KH.filterByPos(docs, ['名詞']));
+  assert.deepEqual(noun.map(f => [f.w, f.tf, f.df]), [['大学', 2, 2], ['研究', 1, 1]]); // 研究は「名詞」の場面の1回だけ
+  const group = KH.frequency(KH.filterByPos(docs, KH.POS_PRESETS.noun));
+  assert.deepEqual(group.map(f => [f.w, f.tf]).sort(), [['大学', 2], ['大学発ベンチャー', 1], ['研究', 3]].sort());
+  assert.equal(KH.frequency(KH.filterByPos(docs, ['動詞', '形容詞'])).length, 2);
+  // 元の文書の語の並びは変えない（語の分割はやり直さない）
+  assert.equal(docs[0].words.length, 3);
+});
+
+test('品詞の表示：その語でいちばん多い品詞', () => {
+  const f = KH.frequency(mkDocs());
+  assert.equal(f.find(x => x.w === '研究').pos, 'サ変名詞'); // サ変名詞2回・名詞1回
+  assert.equal(KH.mainPos(new Map([['名詞', 2], ['動詞', 2]])), '名詞'); // 同数なら先に出た方
+  assert.equal(KH.posLabel('タグ'), '強制抽出語');
+});
+
+test('「すべて」では、絞らないときと同じ結果', () => {
+  const docs = mkDocs();
+  assert.equal(KH.filterByPos(docs, KH.POS_PRESETS.all), docs);
+  const a = KH.frequency(docs), b = KH.frequency(KH.filterByPos(docs, new Set(KH.ALL_POS)));
+  assert.deepEqual(b.map(f => [f.w, f.pos, f.tf, f.df]), a.map(f => [f.w, f.pos, f.tf, f.df]));
+});
+
+test('品詞のチェックは0個にならない', () => {
+  let r = KH.togglePos(new Set(['名詞', '動詞']), '動詞', false);
+  assert.equal(r.blocked, false); assert.deepEqual([...r.set], ['名詞']);
+  r = KH.togglePos(r.set, '名詞', false);
+  assert.equal(r.blocked, true); assert.deepEqual([...r.set], ['名詞']);
+  r = KH.togglePos(r.set, '副詞', true);
+  assert.deepEqual([...r.set].sort(), ['副詞', '名詞'].sort());
+});
+
+test('「使用した品詞：…」の書き方', () => {
+  assert.match(KH.posDescription(KH.POS_PRESETS.all), /^使用した品詞：すべて（名詞・サ変名詞・形容動詞・固有名詞・ナイ形容・動詞・形容詞・副詞・強制抽出語）$/);
+  assert.equal(KH.posDescription(KH.POS_PRESETS.noun), '使用した品詞：名詞のなかま（名詞・サ変名詞・形容動詞・固有名詞・ナイ形容・強制抽出語）');
+  assert.equal(KH.posDescription(['名詞']), '使用した品詞：名詞だけ（名詞）');
+  assert.equal(KH.posDescription(['動詞', '名詞']), '使用した品詞：名詞・動詞');
+});
+
+test('実際の語の分割で「名詞だけ」にすると動詞・強制抽出語が消える', () => {
+  const text = '大学発ベンチャーを作りました。研究が大切です。';
+  const docs = [{ text, words: words(text, ['大学発ベンチャー']) }];
+  const all = KH.frequency(docs).map(f => f.w);
+  assert.ok(all.includes('作る') && all.includes('大学発ベンチャー') && all.includes('大切'));
+  const only = KH.frequency(KH.filterByPos(docs, KH.POS_PRESETS.nounOnly)).map(f => f.w);
+  assert.ok(!only.includes('作る') && !only.includes('大学発ベンチャー') && !only.includes('研究') && !only.includes('大切'));
+  const grp = KH.frequency(KH.filterByPos(docs, KH.POS_PRESETS.noun)).map(f => f.w);
+  assert.ok(grp.includes('大学発ベンチャー') && grp.includes('研究') && grp.includes('大切') && !grp.includes('作る'));
+});

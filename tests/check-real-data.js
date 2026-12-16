@@ -44,6 +44,20 @@ kuromoji.builder({ dicPath: path.join(__dirname, '../dict') }).build((e, tk) => 
   cmp('top5', got.top, EXPECT.top, JSON.stringify(got.top) === JSON.stringify(EXPECT.top));
   cmp('caShare', +got.caShare.toFixed(4), EXPECT.caShare, Math.abs(got.caShare - EXPECT.caShare) < 0.005);
   cmp('count', got.count, EXPECT.count, JSON.stringify(got.count) === JSON.stringify(EXPECT.count));
+  // 指示書2：分析に使う品詞の選び方ごとの基準値（1語ずつ、その場面の品詞で絞る）
+  const POS_EXPECT = {
+    all: { tokens: 195652, types: 14338, top: [['思う', 3305], ['人', 1985], ['事業', 1834]] },
+    noun: { tokens: 147154, types: 12178, top: [['人', 1985], ['事業', 1834], ['自分', 1823], ['会社', 1820], ['企業', 1002]] },
+    nounOnly: { tokens: 89119, types: 7676, top: [['人', 1985], ['事業', 1834], ['自分', 1823], ['会社', 1820], ['企業', 1002]] },
+  };
+  for (const [k, ex] of Object.entries(POS_EXPECT)) {
+    const fr = KH.frequency(KH.filterByPos(docs, KH.POS_PRESETS[k]));
+    const tokens = fr.reduce((a, f) => a + f.tf, 0);
+    const top = fr.slice(0, ex.top.length).map(f => [f.w, f.tf]);
+    cmp(`品詞 ${k} 総抽出語数`, tokens, ex.tokens, tokens === ex.tokens);
+    cmp(`品詞 ${k} 異なり語数`, fr.length, ex.types, fr.length === ex.types);
+    cmp(`品詞 ${k} 上位`, top, ex.top, JSON.stringify(top) === JSON.stringify(ex.top));
+  }
   console.log(`語の分割 ${ms}ms（Node）／対応分析のカテゴリ ${cats.join(', ')}`);
   console.log(lines.join('\n'));
   console.log(ok ? 'すべて基準値どおり' : '基準値とずれた項目あり');

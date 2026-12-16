@@ -14,6 +14,7 @@ module.exports = defineConfig({
     // 手元のGoogle Chromeを使う（PW_CHANNEL で変更可。空にすると Playwright 同梱の Chromium）
     channel: process.env.PW_CHANNEL ?? 'chrome',
     acceptDownloads: true,
+    actionTimeout: 20_000,
   },
   webServer: BASE_URL ? undefined : [
     { command: 'node tests/server.js 8765', url: 'http://127.0.0.1:8765/index.html', reuseExistingServer: true },
