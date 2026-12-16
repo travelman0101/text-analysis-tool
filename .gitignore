@@ -1,0 +1,11 @@
+# 実データ（インタビュー本文など）は絶対にコミットしない
+*.xlsx
+*.xls
+*.csv
+data/
+# テストで作るもの
+node_modules/
+tests/.tmp/
+tests/screenshots/
+test-results/
+playwright-report/

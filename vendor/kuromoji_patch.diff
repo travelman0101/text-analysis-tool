@@ -1,0 +1,29 @@
+0a1
+> /* kuromoji.js 0.1.2 (Apache License 2.0) — 辞書の読み込み部分のみ変更（vendor/kuromoji_patch.diff） */
+8116a8118,8119
+>     // [patch] GitHub Pages などが .gz を展開済みで送ってくる場合に備え、
+>     // 先頭2バイトが gzip（0x1f 0x8b）のときだけ展開する。進み具合も通知する。
+8119a8123,8125
+>     xhr.onprogress = function (e) {
+>         if (typeof self !== "undefined" && self.__dictProgress) self.__dictProgress(url, e.loaded, false);
+>     };
+8122c8128
+<             callback(xhr.statusText, null);
+---
+>             callback(xhr.statusText || ("HTTP " + this.status), null);
+8125,8129c8131,8139
+<         var arraybuffer = this.response;
+< 
+<         var gz = new zlib.Zlib.Gunzip(new Uint8Array(arraybuffer));
+<         var typed_array = gz.decompress();
+<         callback(null, typed_array.buffer);
+---
+>         var u8 = new Uint8Array(this.response);
+>         if (typeof self !== "undefined" && self.__dictProgress) self.__dictProgress(url, u8.length, true);
+>         if (u8.length > 1 && u8[0] === 0x1f && u8[1] === 0x8b) {
+>             var gz = new zlib.Zlib.Gunzip(u8);
+>             var typed_array = gz.decompress();
+>             callback(null, typed_array.buffer);
+>         } else {
+>             callback(null, u8.buffer);
+>         }

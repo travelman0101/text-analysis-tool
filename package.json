@@ -1,0 +1,25 @@
+{
+  "name": "text-analysis-tool",
+  "version": "1.0.0",
+  "private": true,
+  "description": "KH Coder型の計量テキスト分析をブラウザだけで行う静的Webアプリ",
+  "license": "MIT",
+  "scripts": {
+    "test": "npm run test:unit && npm run test:e2e",
+    "test:unit": "node --test \"tests/unit/*.test.js\"",
+    "test:e2e": "playwright test",
+    "test:prod": "playwright test",
+    "serve": "node tests/server.js 8765",
+    "synthetic": "node tests/make-synthetic.js",
+    "check-real": "node tests/check-real-data.js"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.0",
+    "d3-dispatch": "^3.0.2",
+    "d3-force": "^3.0.1",
+    "d3-quadtree": "^3.0.2",
+    "d3-timer": "^3.0.2",
+    "kuromoji": "^0.1.2",
+    "xlsx": "^0.18.5"
+  }
+}
